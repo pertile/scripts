@@ -65,6 +65,6 @@ with open(geojson_path, 'w') as f:
 
 # Convert the GeoJSON file to GPKG using ogr2ogr
 gpkg_path = r'C:\Users\fpertile\OneDrive - FDN\Planos y mapas\rutas_argentina.gpkg'
-ogr2ogr_path = r'C:\Program Files\QGISQT6 3.40.3\bin\ogr2ogr'
+ogr2ogr_path = r'C:\Users\fpertile\AppData\Local\Programs\OSGeo4W\bin\ogr2ogr'
 
 subprocess.run([ogr2ogr_path, '-f', 'GeoJSON', gpkg_path, geojson_path])
