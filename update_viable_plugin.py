@@ -15,7 +15,7 @@ LOCAL_PLUGIN_PATH = os.getenv("VIABLE_LOCAL_PLUGIN_PATH")
 
 PLUGIN_NAME = "viable"
 
-EXCLUDED_DIRS = {".git", ".github", "node_modules", "__pycache__"}
+EXCLUDED_DIRS = {".git", ".github", "node_modules", "__pycache__", "data"}
 EXCLUDED_FILES = {".gitignore", ".DS_Store"}
 
 # ============================

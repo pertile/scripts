@@ -53,8 +53,33 @@ ftp.login(FTP_USER, FTP_PASS)
 ftp.set_pasv(True)
 ftp.sock.settimeout(30)
 
+print(f"📁 Accediendo a {REMOTE_DATA_PATH}...")
+try:
+    ftp.cwd(REMOTE_DATA_PATH)
+except Exception as e:
+    print(f"⚠️ No se pudo acceder a {REMOTE_DATA_PATH}, intentando crear la estructura...")
+    # Crear la estructura de directorios si no existe
+    parts = REMOTE_DATA_PATH.strip('/').split('/')
+    current_path = '/'
+    for part in parts:
+        current_path = f"{current_path}{part}/"
+        ftp_mkdir(ftp, current_path)
+    ftp.cwd(REMOTE_DATA_PATH)
 
 print(f"⬆️ Subiendo {REMOTE_FILE_NAME}...")
+print(f"   ↳ Ruta FTP: {REMOTE_DATA_PATH}/{REMOTE_FILE_NAME}")
+
+# Construir URL web (asumiendo que el sitio está en el dominio principal)
+if FTP_HOST.startswith('ftp.'):
+    web_domain = FTP_HOST.replace('ftp.', 'https://')
+elif FTP_HOST.startswith('www.'):
+    web_domain = f"https://{FTP_HOST}"
+else:
+    web_domain = f"https://{FTP_HOST}"
+
+web_url = f"{web_domain}{REMOTE_DATA_PATH}/{REMOTE_FILE_NAME}"
+print(f"   ↳ URL web: {web_url}")
+
 with open(local_file, "rb") as f:
     file_size = local_file.stat().st_size
     file_size_mb = file_size / (1024 * 1024)
