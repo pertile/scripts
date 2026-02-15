@@ -1,4 +1,5 @@
 import os
+import sqlite3
 from ftplib import FTP
 from pathlib import Path
 
@@ -34,6 +35,24 @@ if not local_file.exists():
 # ============================
 # Funciones FTP
 # ============================
+def consolidar_gpkg(path_gpkg):
+    """Consolida el archivo GeoPackage ejecutando un checkpoint WAL."""
+    try:
+        conn = sqlite3.connect(path_gpkg)
+        cur = conn.cursor()
+        cur.execute("PRAGMA wal_checkpoint(FULL);")
+        conn.commit()
+        conn.close()
+    except sqlite3.OperationalError as e:
+        if "disk I/O error" in str(e) or "database is locked" in str(e):
+            raise RuntimeError(
+                f"⚠️ No se puede consolidar {path_gpkg}.\n"
+                "El archivo probablemente está abierto en QGIS u otra aplicación.\n"
+                "Cierra el archivo e intenta de nuevo."
+            ) from e
+        raise
+
+
 def ftp_mkdir(ftp, path):
     try:
         ftp.mkd(path)
@@ -44,7 +63,10 @@ def ftp_mkdir(ftp, path):
 # ============================
 # Deploy
 # ============================
-print("🚀 Conectando por FTP...")
+print("� Consolidando archivo GeoPackage...")
+consolidar_gpkg(LOCAL_FILE_PATH)
+
+print("�🚀 Conectando por FTP...")
 
 ftp = FTP()
 ftp.connect(FTP_HOST, FTP_PORT, timeout=15)
