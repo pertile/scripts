@@ -11,7 +11,7 @@ FTP_PORT = int(os.getenv("VIABLE_FTP_PORT", "21"))
 FTP_USER = os.getenv("VIABLE_FTP_USER")
 FTP_PASS = os.getenv("VIABLE_FTP_PASS")
 
-REMOTE_DATA_PATH = "/wp-content/plugins/viable/data"
+REMOTE_DATA_PATH = "/wp-content/plugins/viable/assets/data"
 LOCAL_FILE_PATH = r"C:\Users\fpertile\OneDrive - FDN\Planos y mapas\viable.gpkg"
 REMOTE_FILE_NAME = "viable.gpkg"
 
