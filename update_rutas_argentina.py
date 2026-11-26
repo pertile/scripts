@@ -3,6 +3,7 @@ import sys
 import requests
 import json
 import subprocess
+import time
 
 # Con --local se reprocesa el JSON ya descargado en lugar de volver a bajarlo.
 usar_json_local = '--local' in sys.argv
@@ -10,7 +11,16 @@ usar_json_local = '--local' in sys.argv
 # ============================
 # Configuracion
 # ============================
-overpass_url = "https://overpass-api.de/api/interpreter"
+# Se prueban en orden rotativo: si el principal esta saturado, se pasa a un mirror.
+overpass_urls = [
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+    "https://overpass.private.coffee/api/interpreter",
+]
+# Reintentos con backoff exponencial ante servidor saturado (429/5xx) o errores de red.
+max_intentos = 6
+espera_inicial = 30  # segundos; se duplica en cada reintento
+codigos_reintentables = {429, 502, 503, 504}
 
 # La bajada es una sola y trae todos los ways de las rutas argentinas: la
 # clasificacion en categorias se hace despues, localmente. highway=proposed se
@@ -65,6 +75,31 @@ def clasificar(tags):
     return 'tierra'
 
 
+def descargar_overpass(query, headers):
+    """Baja la consulta rotando entre servidores, con backoff exponencial."""
+    espera = espera_inicial
+    for intento in range(1, max_intentos + 1):
+        url = overpass_urls[(intento - 1) % len(overpass_urls)]
+        try:
+            response = requests.post(url, data={'data': query}, headers=headers, timeout=900)
+            if response.status_code == 200:
+                return response.json()
+            if response.status_code not in codigos_reintentables:
+                raise RuntimeError(f"Overpass API error {response.status_code} ({url}): {response.text}")
+            motivo = f"HTTP {response.status_code}"
+        except (requests.ConnectionError, requests.Timeout, ValueError) as e:
+            # ValueError: a veces devuelve 200 con un cuerpo que no es JSON (timeout interno).
+            motivo = type(e).__name__
+
+        if intento == max_intentos:
+            break
+        print(f"  intento {intento}/{max_intentos} fallo en {url} ({motivo}); reintentando en {espera}s...")
+        time.sleep(espera)
+        espera *= 2
+
+    raise RuntimeError(f"Overpass no respondio despues de {max_intentos} intentos (ultimo: {motivo})")
+
+
 # ============================
 # Bajada de Overpass
 # ============================
@@ -78,10 +113,7 @@ if usar_json_local:
         data = json.load(f)
 else:
     print("Descargando de Overpass...")
-    response = requests.post(overpass_url, data={'data': overpass_query}, headers=headers, timeout=900)
-    if response.status_code != 200:
-        raise RuntimeError(f"Overpass API error {response.status_code}: {response.text}")
-    data = response.json()
+    data = descargar_overpass(overpass_query, headers)
 
     os.makedirs(temp_dir, exist_ok=True)
     with open(json_path, 'w') as f:
