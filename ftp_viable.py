@@ -1,44 +1,25 @@
-"""Sube un archivo a la Biblioteca de medios de viable.ar (API REST de WordPress).
+"""Sube un archivo al FTP de Viable conservando su nombre.
 
 Uso:
-    python ftp_viable.py RUTA_ARCHIVO [--title "Título"] [--force]
+    python ftp_viable.py RUTA_ARCHIVO [--dir /wp-content/uploads] [--force]
 
-Variables de entorno:
-    VIABLE_WP_USER      usuario de WordPress
-    VIABLE_WP_APP_PASS  contraseña de aplicación (Usuarios > Perfil > Contraseñas de aplicación)
-    VIABLE_WP_URL       opcional, por defecto https://viable.ar
+Requiere las variables de entorno VIABLE_FTP_HOST, VIABLE_FTP_USER,
+VIABLE_FTP_PASS y opcionalmente VIABLE_FTP_PORT (por defecto 21).
 
-El archivo conserva su nombre. WordPress lo guarda según su configuración
-(normalmente /wp-content/uploads/AAAA/MM/) y lo registra en la biblioteca.
+Nota: lo subido por FTP queda accesible por URL pero NO aparece en la
+Biblioteca de medios de WordPress. Para eso usar upload_viable_media.py.
 """
 import argparse
-import mimetypes
 import os
 import sys
-
-import requests
-
-
-def existing_media(base, auth, name):
-    """Devuelve la URL de un medio ya cargado con el mismo nombre de archivo, o None."""
-    stem = os.path.splitext(name)[0]
-    r = requests.get(f"{base}/wp-json/wp/v2/media",
-                     params={"search": stem, "per_page": 100, "context": "edit"},
-                     auth=auth, timeout=30)
-    r.raise_for_status()
-    for m in r.json():
-        url = m.get("source_url", "")
-        if url.rsplit("/", 1)[-1] == name:
-            return url
-    return None
+from ftplib import FTP
 
 
 def main():
-    p = argparse.ArgumentParser(description="Sube un archivo a la Biblioteca de medios de viable.ar.")
+    p = argparse.ArgumentParser(description="Sube un archivo al FTP de Viable con el mismo nombre.")
     p.add_argument("archivo", help="Ruta local del archivo a subir")
-    p.add_argument("--title", help="Título del medio (por defecto, el nombre del archivo)")
-    p.add_argument("--force", action="store_true",
-                   help="Subir aunque ya exista uno con el mismo nombre (WordPress lo renombra a nombre-1.ext)")
+    p.add_argument("--dir", default="/wp-content/uploads", help="Directorio remoto (default: %(default)s)")
+    p.add_argument("--force", action="store_true", help="Sobrescribir si ya existe en el servidor")
     args = p.parse_args()
 
     local = os.path.abspath(args.archivo)
@@ -46,42 +27,20 @@ def main():
         sys.exit(f"No existe el archivo: {local}")
     name = os.path.basename(local)
 
+    ftp = FTP()
+    ftp.connect(os.environ["VIABLE_FTP_HOST"], int(os.getenv("VIABLE_FTP_PORT", "21")), timeout=15)
+    ftp.login(os.environ["VIABLE_FTP_USER"], os.environ["VIABLE_FTP_PASS"])
+    ftp.set_pasv(True)
     try:
-        auth = (os.environ["VIABLE_WP_USER"], os.environ["VIABLE_WP_APP_PASS"])
-    except KeyError as e:
-        sys.exit(f"Falta la variable de entorno {e.args[0]}")
-    base = os.getenv("VIABLE_WP_URL", "https://viable.ar").rstrip("/")
-
-    if not args.force:
-        url = existing_media(base, auth, name)
-        if url:
-            sys.exit(f"Ya existe en la biblioteca: {url}\nNo lo subo (usá --force para subirlo igual).")
-
-    ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
-    size = os.path.getsize(local)
-    print(f"subiendo {name} ({size / 1e6:.1f} MB)...")
-    with open(local, "rb") as f:
-        r = requests.post(
-            f"{base}/wp-json/wp/v2/media",
-            headers={"Content-Disposition": f'attachment; filename="{name}"', "Content-Type": ctype},
-            data=f, auth=auth, timeout=(15, 600),
-        )
-    if r.status_code == 413:
-        sys.exit("El servidor rechazó el archivo por tamaño (413). Supera el límite de subida de PHP/servidor.")
-    if not r.ok:
-        try:
-            err = r.json()
-            msg = f"{err.get('code')}: {err.get('message')}"
-        except ValueError:
-            msg = r.text[:500]
-        sys.exit(f"Error {r.status_code}: {msg}")
-
-    media = r.json()
-    if args.title:
-        requests.post(f"{base}/wp-json/wp/v2/media/{media['id']}",
-                      json={"title": args.title}, auth=auth, timeout=30).raise_for_status()
-    print(f"subido: id={media['id']}")
-    print(media["source_url"])
+        ftp.cwd(args.dir)
+        if not args.force and name in [n.rsplit("/", 1)[-1] for n in ftp.nlst()]:
+            sys.exit(f"Ya existe {args.dir}/{name} en el servidor; no lo piso (usá --force).")
+        with open(local, "rb") as f:
+            ftp.storbinary("STOR " + name, f)
+        ftp.voidcmd("TYPE I")
+        print("subido:", args.dir.rstrip("/") + "/" + name, ftp.size(name), "bytes")
+    finally:
+        ftp.quit()
 
 
 if __name__ == "__main__":
